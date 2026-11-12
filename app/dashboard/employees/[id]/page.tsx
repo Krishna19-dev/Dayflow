@@ -567,37 +567,36 @@ export default function EmployeeProfilePage() {
       <div className="flex border-b border-border space-x-2">
         <button
           onClick={() => setActiveTab("resume")}
-          className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${
-            activeTab === "resume"
-              ? "border-primary text-primary"
-              : "border-transparent text-text-secondary hover:text-text-primary"
-          }`}
+          className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${activeTab === "resume"
+            ? "border-primary text-primary"
+            : "border-transparent text-text-secondary hover:text-text-primary"
+            }`}
         >
           <FileText className="w-4 h-4" />
           <span>Resume & Skills</span>
         </button>
 
-        <button
-          onClick={() => setActiveTab("private")}
-          className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${
-            activeTab === "private"
+        {(isAdmin || isSelf) && (
+          <button
+            onClick={() => setActiveTab("private")}
+            className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${activeTab === "private"
               ? "border-primary text-primary"
               : "border-transparent text-text-secondary hover:text-text-primary"
-          }`}
-        >
-          <User className="w-4 h-4" />
-          <span>Private Information</span>
-        </button>
+              }`}
+          >
+            <User className="w-4 h-4" />
+            <span>Private Information</span>
+          </button>
+        )}
 
         {/* Salary Tab: ADMIN or OWN PROFILE (Employee read-only, Admin editable) */}
         {(isAdmin || isSelf) && (
           <button
             onClick={() => setActiveTab("salary")}
-            className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${
-              activeTab === "salary"
-                ? "border-primary text-primary"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
+            className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${activeTab === "salary"
+              ? "border-primary text-primary"
+              : "border-transparent text-text-secondary hover:text-text-primary"
+              }`}
           >
             <DollarSign className="w-4 h-4" />
             <span>Salary Information</span>
@@ -613,11 +612,10 @@ export default function EmployeeProfilePage() {
         {isSelf && (
           <button
             onClick={() => setActiveTab("security")}
-            className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${
-              activeTab === "security"
-                ? "border-primary text-primary"
-                : "border-transparent text-text-secondary hover:text-text-primary"
-            }`}
+            className={`flex items-center gap-2 py-3 px-4 text-xs font-bold border-b-2 transition-colors ${activeTab === "security"
+              ? "border-primary text-primary"
+              : "border-transparent text-text-secondary hover:text-text-primary"
+              }`}
           >
             <Shield className="w-4 h-4" />
             <span>Security</span>

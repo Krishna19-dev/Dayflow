@@ -28,7 +28,7 @@ export async function GET(
     const employee = await prisma.user.findUnique({
       where: { id },
       include: {
-        privateInfo: true,
+        privateInfo: isAdmin || isSelf, // PAN, bank, DOB etc. sirf admin ya khud employee ko
         resume: true,
         salaryInfo: isAdmin || isSelf, // Visible to ADMIN or employee viewing own profile
         manager: {
