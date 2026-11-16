@@ -76,13 +76,21 @@ export async function requireAuth(): Promise<{ session: TokenPayload; error?: ne
 }
 
 /**
- * Guard for route handlers requiring ADMIN role
+ * Guard for route handlers requiring ADMIN role.
+ * Role is verified against the database (not the JWT) so a demoted user
+ * cannot retain admin access through a stale token.
  */
 export async function requireAdmin(): Promise<{ session: TokenPayload; error?: never } | { session?: never; error: NextResponse }> {
   const { session, error } = await requireAuth();
   if (error) return { error };
 
-  if (session.role !== "ADMIN") {
+  // Re-read role from DB to catch role changes without waiting for token expiry
+  const dbUser = await prisma.user.findUnique({
+    where: { id: session.id },
+    select: { role: true },
+  });
+
+  if (!dbUser || dbUser.role !== "ADMIN") {
     return {
       error: NextResponse.json(
         { error: "Forbidden. Admin access required." },

@@ -1,9 +1,18 @@
 import bcrypt from "bcryptjs";
+import { randomInt } from "crypto";
 
 const SALT_ROUNDS = 10;
 
 /**
- * Generates a random secure temporary password (8-10 characters, mixed case + numbers)
+ * Cryptographically secure pick from a character set
+ */
+function securePickChar(charset: string): string {
+  return charset[randomInt(charset.length)];
+}
+
+/**
+ * Generates a cryptographically random temporary password (mixed case + digits + special).
+ * Uses crypto.randomInt to avoid Math.random bias.
  */
 export function generateTemporaryPassword(length: number = 9): string {
   const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -12,22 +21,25 @@ export function generateTemporaryPassword(length: number = 9): string {
   const special = "!@#$%";
   const all = upper + lower + digits + special;
 
-  let pwd = "";
-  // Ensure at least one of each class
-  pwd += upper[Math.floor(Math.random() * upper.length)];
-  pwd += lower[Math.floor(Math.random() * lower.length)];
-  pwd += digits[Math.floor(Math.random() * digits.length)];
-  pwd += special[Math.floor(Math.random() * special.length)];
+  // Guarantee at least one character from each required class
+  const chars: string[] = [
+    securePickChar(upper),
+    securePickChar(lower),
+    securePickChar(digits),
+    securePickChar(special),
+  ];
 
-  for (let i = pwd.length; i < length; i++) {
-    pwd += all[Math.floor(Math.random() * all.length)];
+  for (let i = chars.length; i < length; i++) {
+    chars.push(securePickChar(all));
   }
 
-  // Shuffle characters
-  return pwd
-    .split("")
-    .sort(() => 0.5 - Math.random())
-    .join("");
+  // Fisher-Yates shuffle using crypto.randomInt
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return chars.join("");
 }
 
 /**

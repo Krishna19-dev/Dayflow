@@ -3,13 +3,20 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth";
 import { AttendanceStatus } from "@prisma/client";
 
+/** Returns a UTC Date representing midnight of the given wall-clock date in IST (UTC+5:30). */
+function getISTDateOnly(now: Date): Date {
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  const istNow = new Date(now.getTime() + IST_OFFSET_MS);
+  return new Date(Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()));
+}
+
 export async function POST() {
   try {
     const { session, error } = await requireAuth();
     if (error) return error;
 
     const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const today = getISTDateOnly(now);
 
     const existing = await prisma.attendance.findUnique({
       where: {
@@ -31,7 +38,8 @@ export async function POST() {
       return NextResponse.json(
         {
           error: "You have already checked out today at " +
-            new Date(existing.checkOutTime).toLocaleTimeString([], {
+            new Date(existing.checkOutTime).toLocaleTimeString("en-IN", {
+              timeZone: "Asia/Kolkata",
               hour: "2-digit",
               minute: "2-digit",
             }),

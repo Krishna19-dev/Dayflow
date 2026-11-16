@@ -1,7 +1,10 @@
 import jwt from "jsonwebtoken";
 import { jwtVerify, SignJWT } from "jose";
 
-const JWT_SECRET = process.env.JWT_SECRET || "dayflow-super-secret-hrms-key-2026-secure";
+if (!process.env.JWT_SECRET) {
+  throw new Error("FATAL: JWT_SECRET environment variable is not set. Set it in your .env file.");
+}
+const JWT_SECRET = process.env.JWT_SECRET;
 const SECRET_KEY = new TextEncoder().encode(JWT_SECRET);
 export const COOKIE_NAME = "dayflow_token";
 
@@ -14,7 +17,8 @@ export interface TokenPayload {
   mustChangePassword: boolean;
   department?: string;
   company?: string;
-  profilePicture?: string | null;
+  // profilePicture is NOT included in the token to avoid exceeding the 4 KB cookie limit.
+  // Fetch it from /api/auth/me or the employee profile endpoint instead.
 }
 
 /**

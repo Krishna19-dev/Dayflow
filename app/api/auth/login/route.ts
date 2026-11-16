@@ -66,9 +66,10 @@ export async function POST(request: Request) {
       name: user.name,
       role: user.role,
       mustChangePassword: user.mustChangePassword,
-      department: user.department,
-      company: user.company,
-      profilePicture: user.profilePicture,
+      department: user.department ?? undefined,
+      company: user.company ?? undefined,
+      // profilePicture intentionally excluded from JWT to prevent 4 KB cookie overflow.
+      // Clients should fetch it from /api/auth/me or the employee profile endpoint.
     };
 
     const token = signJwt(tokenPayload);
@@ -97,14 +98,14 @@ export async function POST(request: Request) {
     // Check for common production configuration issues
     if (!process.env.DATABASE_URL) {
       return NextResponse.json(
-        { error: "Configuration Error: DATABASE_URL is missing in Vercel Environment Variables." },
+        { error: "Configuration Error: DATABASE_URL is missing in Environment Variables." },
         { status: 500 }
       );
     }
 
     const msg = error?.message || "An unexpected error occurred during login.";
     return NextResponse.json(
-      { error: `Login failed: ${msg.includes("DATABASE_URL") ? "Missing or invalid DATABASE_URL in Vercel" : msg.substring(0, 120)}` },
+      { error: `Login failed: ${msg.includes("DATABASE_URL") ? "Missing or invalid DATABASE_URL" : msg.substring(0, 120)}` },
       { status: 500 }
     );
   }

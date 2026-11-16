@@ -1,13 +1,21 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/lib/auth";
-import { LeaveStatus, AttendanceStatus } from "@prisma/client";
+import { LeaveStatus, AttendanceStatus, LeaveType } from "@prisma/client";
 import { z } from "zod";
 
 const reviewSchema = z.object({
   status: z.enum(["APPROVED", "REJECTED"]),
   reviewComment: z.string().optional().nullable(),
 });
+
+/** Returns working days for a range, respecting workingDaysPerWeek (5, 6, or 7). */
+function isWorkingDay(date: Date, workingDaysPerWeek: number): boolean {
+  const day = date.getUTCDay(); // 0=Sun, 6=Sat
+  if (workingDaysPerWeek === 7) return true;
+  if (workingDaysPerWeek === 6) return day !== 0; // Mon-Sat
+  return day !== 0 && day !== 6; // Mon-Fri (default 5-day week)
+}
 
 export async function PUT(
   request: Request,
@@ -30,9 +38,14 @@ export async function PUT(
 
     const { status, reviewComment } = result.data;
 
+    // Fetch the leave request with employee salary info (for workingDaysPerWeek)
     const leaveRequest = await prisma.leaveRequest.findUnique({
       where: { id },
-      include: { employee: true },
+      include: {
+        employee: {
+          include: { salaryInfo: { select: { workingDaysPerWeek: true } } },
+        },
+      },
     });
 
     if (!leaveRequest) {
@@ -49,45 +62,73 @@ export async function PUT(
       );
     }
 
-    // 1. Update the leave request status and reviewer
-    const updated = await prisma.leaveRequest.update({
-      where: { id },
-      data: {
-        status: status as LeaveStatus,
-        reviewedById: session.id,
-        reviewComment: reviewComment || null,
-      },
-    });
-
-    // 2. If approved, increment LeaveAllocation.used and generate LEAVE attendance records for dates
-    if (status === "APPROVED") {
-      await prisma.leaveAllocation.updateMany({
+    // --- Re-check balance at approval time (guards race conditions) ---
+    if (status === "APPROVED" && leaveRequest.leaveType !== LeaveType.UNPAID_LEAVE) {
+      const allocation = await prisma.leaveAllocation.findUnique({
         where: {
-          employeeId: leaveRequest.employeeId,
-          leaveType: leaveRequest.leaveType,
-        },
-        data: {
-          used: {
-            increment: leaveRequest.allocationDays,
+          employeeId_leaveType: {
+            employeeId: leaveRequest.employeeId,
+            leaveType: leaveRequest.leaveType,
           },
         },
       });
+      const remaining = (allocation?.totalAllocated ?? 0) - (allocation?.used ?? 0);
+      if (remaining < leaveRequest.allocationDays) {
+        return NextResponse.json(
+          {
+            error: `Cannot approve: employee only has ${remaining} day(s) remaining for ${leaveRequest.leaveType.replace(/_/g, " ")}, but this request is for ${leaveRequest.allocationDays} days.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
 
-      // Generate attendance records for weekdays in the date range
+    const workingDaysPerWeek = leaveRequest.employee.salaryInfo?.workingDaysPerWeek ?? 5;
+
+    // Build attendance dates upfront (outside transaction for clarity)
+    const attendanceDates: Date[] = [];
+    if (status === "APPROVED") {
       const curDate = new Date(leaveRequest.startDate);
       const endDate = new Date(leaveRequest.endDate);
-
       while (curDate <= endDate) {
-        const dayOfWeek = curDate.getDay();
-        // Exclude weekends (Sunday=0, Saturday=6)
-        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-          const dateOnly = new Date(
-            curDate.getFullYear(),
-            curDate.getMonth(),
-            curDate.getDate()
+        if (isWorkingDay(curDate, workingDaysPerWeek)) {
+          attendanceDates.push(
+            new Date(Date.UTC(curDate.getUTCFullYear(), curDate.getUTCMonth(), curDate.getUTCDate()))
           );
+        }
+        curDate.setUTCDate(curDate.getUTCDate() + 1);
+      }
+    }
 
-          await prisma.attendance.upsert({
+    // --- Atomic transaction: update status + allocation + attendance ---
+    const updated = await prisma.$transaction(async (tx) => {
+      // 1. Update leave request status
+      const updatedLeave = await tx.leaveRequest.update({
+        where: { id },
+        data: {
+          status: status as LeaveStatus,
+          reviewedById: session.id,
+          reviewComment: reviewComment || null,
+        },
+      });
+
+      if (status === "APPROVED") {
+        // 2. Increment used balance (for paid leave types)
+        if (leaveRequest.leaveType !== LeaveType.UNPAID_LEAVE) {
+          await tx.leaveAllocation.updateMany({
+            where: {
+              employeeId: leaveRequest.employeeId,
+              leaveType: leaveRequest.leaveType,
+            },
+            data: {
+              used: { increment: leaveRequest.allocationDays },
+            },
+          });
+        }
+
+        // 3. Upsert attendance records for working days in range
+        for (const dateOnly of attendanceDates) {
+          await tx.attendance.upsert({
             where: {
               employeeId_date: {
                 employeeId: leaveRequest.employeeId,
@@ -108,9 +149,10 @@ export async function PUT(
             },
           });
         }
-        curDate.setDate(curDate.getDate() + 1);
       }
-    }
+
+      return updatedLeave;
+    });
 
     return NextResponse.json({
       success: true,

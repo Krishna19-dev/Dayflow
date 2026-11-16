@@ -99,26 +99,38 @@ export async function POST(request: Request) {
 
     // Check remaining allocation for this leave type (unless unpaid)
     if (leaveType !== LeaveType.UNPAID_LEAVE) {
-      const allocation = await prisma.leaveAllocation.findUnique({
-        where: {
-          employeeId_leaveType: {
+      const [allocation, pendingAggregate] = await Promise.all([
+        prisma.leaveAllocation.findUnique({
+          where: {
+            employeeId_leaveType: {
+              employeeId: session.id,
+              leaveType,
+            },
+          },
+        }),
+        // Sum days of all PENDING requests of the same type (not yet approved, so not yet in `used`)
+        prisma.leaveRequest.aggregate({
+          where: {
             employeeId: session.id,
             leaveType,
+            status: LeaveStatus.PENDING,
           },
-        },
-      });
+          _sum: { allocationDays: true },
+        }),
+      ]);
 
-      const remaining = allocation
-        ? allocation.totalAllocated - allocation.used
-        : 0;
+      const alreadyUsed = allocation?.used ?? 0;
+      const pendingDays = pendingAggregate._sum.allocationDays ?? 0;
+      const totalAllocated = allocation?.totalAllocated ?? 0;
+      const remaining = totalAllocated - alreadyUsed - pendingDays;
 
       if (remaining < allocationDays) {
         return NextResponse.json(
           {
-            error: `Insufficient leave balance. You have ${remaining} days remaining for ${leaveType.replace(
+            error: `Insufficient leave balance. Available: ${remaining} day(s) for ${leaveType.replace(
               /_/g,
               " "
-            )}, but requested ${allocationDays} days.`,
+            )} (including ${pendingDays} pending), but requested ${allocationDays} days.`,
           },
           { status: 400 }
         );
